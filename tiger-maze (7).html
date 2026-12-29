@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тигра: найди выход из тёмного лабиринта</title>
+<style>
+  :root{
+    --bg:#0b1410; --panel:#14261b; --line:#2f4f3a; --accent:#f2952f;
+    --accent-dark:#c96f14; --text:#f5efe0; --dim:#a8b8a0;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; background:var(--bg); color:var(--text);
+    font-family:"PT Sans", Arial, sans-serif; font-size:16px; line-height:1.5;
+    display:flex; flex-direction:column; align-items:center; padding:16px;
+  }
+  header{text-align:center; max-width:720px}
+  h1{font-size:28px; margin:8px 0 4px; color:var(--accent); letter-spacing:.5px}
+  header p{margin:0; color:var(--dim)}
+  main{width:100%; max-width:860px}
+  #levels{display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:14px}
+  #levels button{
+    background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    color:var(--text); font:inherit; font-size:14px; padding:8px 16px; cursor:pointer;
+    transition:background .15s, transform .1s, border-color .15s;
+  }
+  #levels button:hover{background:#1d3527}
+  #levels button:active{transform:scale(.95)}
+  #levels button.active{background:var(--accent); color:#22160a; border-color:var(--accent); font-weight:bold}
+  #levels button small{display:block; font-size:11px; opacity:.75; font-weight:normal}
+  #stage{position:relative; margin-top:12px}
+  canvas{
+    display:block; width:100%; height:auto; background:#07100c;
+    border:2px solid var(--line); border-radius:12px;
+    box-shadow:0 8px 30px rgba(0,0,0,.6);
+  }
+  #hud{display:flex; gap:18px; justify-content:center; margin-top:10px; color:var(--dim); font-size:15px; flex-wrap:wrap}
+  #hud b{color:var(--text); font-variant-numeric:tabular-nums}
+  #msg{
+    min-height:22px; margin-top:8px; text-align:center; font-size:15px; color:#bfe8c8;
+    opacity:0; transition:opacity .4s;
+  }
+  #msg.show{opacity:1}
+  #msg.pink{color:#f5c4e0}
+  #dpad{
+    display:grid; grid-template-columns:repeat(3,56px); grid-template-rows:repeat(2,48px);
+    gap:6px; justify-content:center; margin:10px auto 0;
+  }
+  #dpad button{
+    background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    color:var(--text); cursor:pointer; display:flex; align-items:center; justify-content:center;
+    transition:background .15s, transform .1s;
+  }
+  #dpad button:hover{background:#1d3527}
+  #dpad button:active{transform:scale(.93)}
+  #dpad button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  #dpad .up{grid-column:2; grid-row:1}
+  #dpad .left{grid-column:1; grid-row:2}
+  #dpad .down{grid-column:2; grid-row:2}
+  #dpad .right{grid-column:3; grid-row:2}
+  .sheet{
+    position:absolute; inset:0; border-radius:12px; background:rgba(7,14,11,.92);
+    display:none; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:20px; gap:10px;
+  }
+  .sheet.show{display:flex}
+  .sheet h2{margin:0; font-size:24px; color:var(--accent)}
+  .sheet p{margin:0; max-width:460px; color:var(--text)}
+  .sheet .hint{color:var(--dim); font-size:14px}
+  .sheet button{
+    margin-top:6px; background:var(--accent); color:#22160a; border:none;
+    font:inherit; font-weight:bold; padding:12px 30px; border-radius:10px; cursor:pointer;
+    transition:background .15s, transform .1s;
+  }
+  .sheet button:hover{background:#ffb14d}
+  .sheet button:active{transform:scale(.96)}
+  .sheet button:focus-visible{outline:2px solid var(--text); outline-offset:2px}
+  .sheet svg{width:64px; height:64px}
+  .sheet .lvlhint{color:var(--dim); font-size:13px}
+  footer{margin-top:18px; color:var(--dim); font-size:13px; text-align:center; max-width:720px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Тигра: найди выход</h1>
+  <p>Проведи тигрёнка через тёмный лабиринт. Вокруг кромешная тьма — светит только его огонёк.</p>
+</header>
+<main>
+  <div id="levels" aria-label="Уровень сложности"></div>
+  <div id="stage">
+    <canvas id="maze" width="680" height="520"></canvas>
+    <div id="hud">
+      <span id="hudLevel">Уровень: <b>Лёгкий</b></span>
+      <span>Шаги: <b id="moves">0</b></span>
+      <span>Время: <b id="time">0</b> с</span>
+      <span>Рекорд: <b id="best">—</b></span>
+    </div>
+    <div id="msg" role="status"></div>
+    <div id="dpad" aria-label="Управление">
+      <button class="up" data-dx="0" data-dy="-1" aria-label="Вверх"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 4l6 8H4z" fill="currentColor"/></svg></button>
+      <button class="left" data-dx="-1" data-dy="0" aria-label="Влево"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M4 10l8-6v12z" fill="currentColor"/></svg></button>
+      <button class="down" data-dx="0" data-dy="1" aria-label="Вниз"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 16l-6-8h12z" fill="currentColor"/></svg></button>
+      <button class="right" data-dx="1" data-dy="0" aria-label="Вправо"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M16 10l-8 6V4z" fill="currentColor"/></svg></button>
+    </div>
+    <div id="overlay" class="sheet show">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="20" cy="18" r="8" fill="#e07b1f"/><circle cx="44" cy="18" r="8" fill="#e07b1f"/>
+        <circle cx="20" cy="18" r="4" fill="#2b1a0e"/><circle cx="44" cy="18" r="4" fill="#2b1a0e"/>
+        <circle cx="32" cy="34" r="20" fill="#f2952f"/>
+        <path d="M18 22l4 8M26 19l2 9M38 19l-2 9M46 22l-4 8" stroke="#3a2410" stroke-width="3" stroke-linecap="round"/>
+        <ellipse cx="32" cy="42" rx="10" ry="8" fill="#fff3dd"/>
+        <circle cx="25" cy="31" r="3.4" fill="#fff"/><circle cx="39" cy="31" r="3.4" fill="#fff"/>
+        <circle cx="26" cy="32" r="1.7" fill="#22160a"/><circle cx="40" cy="32" r="1.7" fill="#22160a"/>
+        <path d="M28 40h8l-4 4z" fill="#c94f4f"/>
+        <path d="M32 44v3M28 50q4 3 8 0" stroke="#3a2410" stroke-width="2" fill="none" stroke-linecap="round"/>
+      </svg>
+      <h2>Тигрёнок заблудился</h2>
+      <p>Он попал в тёмный лабиринт джунглей. Найди золотую дверь — она светится даже сквозь тьму. Стены повсюду, но ты не один: где-то рядом летает добрая девочка-призрак.</p>
+      <p class="hint">Управление: стрелки, WASD или кнопки под полем</p>
+      <p class="lvlhint">Если встретишь призрака — она подарит тигрёнку свой свет. А камень-указатель подскажет дорогу к выходу. Сначала выбери уровень и жми «Начать игру»!</p>
+      <button id="start">Начать игру</button>
+    </div>
+    <div id="result" class="sheet">
+      <h2>Тигра выбрался!</h2>
+      <p id="resultText"></p>
+      <button id="again">Играть снова</button>
+    </div>
+  </div>
+</main>
+<footer>На сложных уровнях лабиринт больше, а фонарик тигрёнка светит всё слабее. Зато добрая девочка-призрак летает рядом — встреть её, и тьма отступит!</footer>
+
+<script>
+(function(){
+  'use strict';
+  var CELL=40;
+  var LEVELS=[
+    {name:'Лёгкий',   cols:11, rows:9,  light:4.6, door:1.0, ghostEvery:1400, hint:'большой фонарик, маленький лабиринт'},
+    {name:'Средний',  cols:15, rows:11, light:3.4, door:1.0, ghostEvery:1200, hint:'фонарик потише'},
+    {name:'Сложный',  cols:19, rows:13, light:2.7, door:0.9, ghostEvery:1000, hint:'тьма подступает близко'},
+    {name:'Экстрим',  cols:25, rows:17, light:2.1, door:0.6, ghostEvery:850,  hint:'кромешная тьма и крошечный огонёк'}
+  ];
+  var canvas=document.getElementById('maze'), ctx=canvas.getContext('2d');
+  var overlay=document.getElementById('overlay'), result=document.getElementById('result');
+  var movesEl=document.getElementById('moves'), timeEl=document.getElementById('time');
+  var bestEl=document.getElementById('best'), hudLevelEl=document.getElementById('hudLevel');
+  var levelsEl=document.getElementById('levels'), msgEl=document.getElementById('msg');
+
+  var levelIdx=0, COLS=LEVELS[0].cols, ROWS=LEVELS[0].rows, LIGHT=LEVELS[0].light, DOOR=LEVELS[0].door;
+  var maze=null, tiger={x:0,y:0}, exitCell={x:0,y:0};
+  var stone=null, stoneArrow=[1,0], trailCells=null, trailUntil=0;
+  var ghost={x:0,y:0, until:0, pauseUntil:0};
+  var lightUntil=0;
+  var playing=false, moves=0, startTime=0, elapsed=0, t0=performance.now();
+  var msgTimer=null;
+
+  function showMsg(text,pink){
+    msgEl.textContent=text;
+    msgEl.classList.toggle('pink', !!pink);
+    msgEl.classList.add('show');
+    if(msgTimer) clearTimeout(msgTimer);
+    msgTimer=setTimeout(function(){msgEl.classList.remove('show');}, 4200);
+  }
+
+  function bestKey(i){return 'tigerMazeBest'+i;}
+  function loadBest(i){
+    try{
+      var v=localStorage.getItem(bestKey(i));
+      if(!v) return null;
+      var p=v.split('|');
+      return {steps:Number(p[0]), secs:Number(p[1])};
+    }catch(e){return null;}
+  }
+  function saveBest(i,b){
+    try{localStorage.setItem(bestKey(i), b.steps+'|'+b.secs);}catch(e){}
+  }
+  function showBest(){
+    var b=loadBest(levelIdx);
+    bestEl.textContent = b ? b.steps+' шагов / '+b.secs+' с' : '—';
+  }
+
+  function buildLevelButtons(){
+    levelsEl.innerHTML='';
+    for(var i=0;i<LEVELS.length;i++){
+      (function(idx){
+        var b=document.createElement('button');
+        b.type='button';
+        b.innerHTML=LEVELS[idx].name+'<small>'+LEVELS[idx].hint+'</small>';
+        if(idx===levelIdx) b.classList.add('active');
+        b.addEventListener('click',function(){
+          if(idx===levelIdx && playing) return;
+          levelIdx=idx;
+          for(var j=0;j<levelsEl.children.length;j++) levelsEl.children[j].classList.remove('active');
+          b.classList.add('active');
+          newGame();
+        });
+        levelsEl.appendChild(b);
+      })(i);
+    }
+  }
+
+  function genMaze(){
+    var cells=[], x, y, i;
+    for(y=0;y<ROWS;y++)for(x=0;x<COLS;x++)cells.push({t:1,r:1,b:1,l:1,v:false});
+    function at(cx,cy){return cells[cy*COLS+cx];}
+    var stack=[[0,0]]; at(0,0).v=true;
+    while(stack.length){
+      var cur=stack[stack.length-1], cx=cur[0], cy=cur[1];
+      var nbs=[];
+      if(cy>0 && !at(cx,cy-1).v) nbs.push([cx,cy-1,'t','b']);
+      if(cx<COLS-1 && !at(cx+1,cy).v) nbs.push([cx+1,cy,'r','l']);
+      if(cy<ROWS-1 && !at(cx,cy+1).v) nbs.push([cx,cy+1,'b','t']);
+      if(cx>0 && !at(cx-1,cy).v) nbs.push([cx-1,cy,'l','r']);
+      if(!nbs.length){stack.pop(); continue;}
+      var n=nbs[Math.floor(Math.random()*nbs.length)];
+      at(cx,cy)[n[2]]=0; at(n[0],n[1])[n[3]]=0; at(n[0],n[1]).v=true;
+      stack.push([n[0],n[1]]);
+    }
+    return cells;
+  }
+  function at(cx,cy){return maze[cy*COLS+cx];}
+
+  function canGo(cx,cy,dx,dy){
+    var c=at(cx,cy);
+    if(dx===-1) return !c.l;
+    if(dx===1) return !c.r;
+    if(dy===-1) return !c.t;
+    return !c.b;
+  }
+
+  // поиск в ширину от клетки: карта расстояний и предшественников
+  function bfsFrom(sx,sy){
+    var dist={}, prev={}, q=[[sx,sy]];
+    dist[sx+','+sy]=0;
+    var dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+    while(q.length){
+      var cur=q.shift(), cx=cur[0], cy=cur[1];
+      for(var i=0;i<4;i++){
+        var nx=cx+dirs[i][0], ny=cy+dirs[i][1];
+        var k=nx+','+ny;
+        if(nx<0||ny<0||nx>=COLS||ny>=ROWS) continue;
+        if(dist[k]!==undefined) continue;
+        if(!canGo(cx,cy,dirs[i][0],dirs[i][1])) continue;
+        dist[k]=dist[cx+','+cy]+1;
+        prev[k]=cx+','+cy;
+        q.push([nx,ny]);
+      }
+    }
+    return {dist:dist, prev:prev};
+  }
+
+  function newGame(){
+    COLS=LEVELS[levelIdx].cols; ROWS=LEVELS[levelIdx].rows;
+    LIGHT=LEVELS[levelIdx].light; DOOR=LEVELS[levelIdx].door;
+    canvas.width=COLS*CELL; canvas.height=ROWS*CELL;
+    maze=genMaze();
+    tiger={x:0,y:0};
+    exitCell={x:COLS-1,y:ROWS-1};
+
+    // камень-указатель: не на прямом пути к выходу
+    var pathSet={};
+    var b=bfsFrom(tiger.x,tiger.y);
+    var k=exitCell.x+','+exitCell.y;
+    while(k!==(tiger.x+','+tiger.y)){
+      pathSet[k]=true;
+      k=b.prev[k];
+    }
+    var free=[];
+    for(var y=0;y<ROWS;y++)for(var x=0;x<COLS;x++){
+      var key=x+','+y;
+      if((x===tiger.x&&y===tiger.y)||(x===exitCell.x&&y===exitCell.y)) continue;
+      if(pathSet[key]) continue;
+      if(b.dist[key]===undefined) continue;
+      free.push([x,y]);
+    }
+    stone=null; trailCells=null; trailUntil=0; lightUntil=0;
+    if(free.length){
+      var pick=free[Math.floor(Math.random()*free.length)];
+      stone={x:pick[0],y:pick[1]};
+      var bb=bfsFrom(exitCell.x,exitCell.y);
+      var sk=stone.x+','+stone.y, cells=[], cx=stone.x, cy=stone.y;
+      while(!(cx===exitCell.x&&cy===exitCell.y)){
+        var p=bb.prev[cx+','+cy].split(',').map(Number);
+        cx=p[0]; cy=p[1];
+        cells.push({x:cx,y:cy});
+        if(cells.length>60) break;
+      }
+      trailCells=cells.slice(0,12);
+      var first=trailCells[0];
+      stoneArrow=[first.x-stone.x, first.y-stone.y];
+    }
+
+    // призрак-девочка появляется далеко от тигрёнка
+    var bg=bfsFrom(tiger.x,tiger.y), far=[], farD=0;
+    for(var yy=0;yy<ROWS;yy++)for(var xx=0;xx<COLS;xx++){
+      var d=bg.dist[xx+','+yy];
+      if(d===undefined) continue;
+      if(d>farD) farD=d;
+    }
+    for(var y2=0;y2<ROWS;y2++)for(var x2=0;x2<COLS;x2++){
+      var d2=bg.dist[x2+','+y2];
+      if(d2!==undefined && d2>=farD-2) far.push([x2,y2]);
+    }
+    var g0=far[Math.floor(Math.random()*far.length)];
+    ghost={x:g0[0], y:g0[1], until:performance.now()+1800, pauseUntil:0};
+
+    moves=0; elapsed=0; startTime=performance.now();
+    movesEl.textContent='0'; timeEl.textContent='0';
+    hudLevelEl.innerHTML='Уровень: <b>'+LEVELS[levelIdx].name+'</b>';
+    msgEl.classList.remove('show');
+    showBest();
+    playing=true; t0=performance.now();
+  }
+
+  function step(dx,dy){
+    if(!playing) return;
+    if(!canGo(tiger.x,tiger.y,dx,dy)) return;
+    tiger.x+=dx; tiger.y+=dy;
+    moves++; movesEl.textContent=String(moves);
+    if(stone && tiger.x===stone.x && tiger.y===stone.y && performance.now()>=trailUntil){
+      trailUntil=performance.now()+5000;
+      showMsg('Камень-указатель ожил! Иди по светящемуся следу!');
+    }
+    if(tiger.x===exitCell.x && tiger.y===exitCell.y) win();
+  }
+
+  function solveSteps(){
+    var b=bfsFrom(tiger.x,tiger.y), dirs=[], k=exitCell.x+','+exitCell.y;
+    if(b.dist[k]===undefined) return [];
+    while(k!==(tiger.x+','+tiger.y)){
+      var kk=k.split(',').map(Number);
+      var p=b.prev[k].split(',').map(Number);
+      dirs.unshift([kk[0]-p[0], kk[1]-p[1]]);
+      k=p[0]+','+p[1];
+    }
+    return dirs;
+  }
+
+  // добрая девочка-призрак
+  function ghostStep(now){
+    if(!playing) return;
+    if(now<ghost.pauseUntil || now<ghost.until) return;
+    ghost.until=now+LEVELS[levelIdx].ghostEvery;
+    var bg=bfsFrom(tiger.x,tiger.y);
+    var gk=ghost.x+','+ghost.y;
+    var d=bg.dist[gk];
+    if(d!==undefined && d<=2){
+      // подарок: призрак делится светом
+      lightUntil=now+9000;
+      showMsg('Призрак-девочка подарила тигрёнку свой свет! ✨', true);
+      var far=[], farD=0, xx, yy;
+      for(yy=0;yy<ROWS;yy++)for(xx=0;xx<COLS;xx++){
+        var dd=bg.dist[xx+','+yy];
+        if(dd===undefined) continue;
+        if(dd>farD) farD=dd;
+      }
+      for(yy=0;yy<ROWS;yy++)for(xx=0;xx<COLS;xx++){
+        var d2=bg.dist[xx+','+yy];
+        if(d2!==undefined && d2>=farD-2) far.push([xx,yy]);
+      }
+      var pick=far[Math.floor(Math.random()*far.length)];
+      ghost.x=pick[0]; ghost.y=pick[1];
+      ghost.pauseUntil=now+7000;
+      return;
+    }
+    // плывёт к тигрёнку сквозь стены
+    if(d!==undefined && d>1 && bg.prev[gk]){
+      var p=bg.prev[gk].split(',').map(Number);
+      ghost.x=p[0]; ghost.y=p[1];
+    }
+  }
+  window.__step=step;
+  window.__ghostTick=ghostStep;
+  window.__solveSteps=solveSteps;
+  window.__newGame=newGame;
+  window.__setLevel=function(i){levelIdx=i;};
+  window.__state=function(){
+    var now=performance.now();
+    return {
+      playing:playing,
+      tiger:{x:tiger.x,y:tiger.y},
+      exit:{x:exitCell.x,y:exitCell.y},
+      stone:stone?{x:stone.x,y:stone.y}:null,
+      ghost:{x:ghost.x,y:ghost.y},
+      trailLen:trailCells?trailCells.length:0,
+      trailActive:now<trailUntil,
+      lightBoost:now<lightUntil
+    };
+  };
+
+  function win(){
+    playing=false;
+    var secs=Math.round(elapsed/1000);
+    var msg='Ты нашёл выход за '+moves+' шагов и '+secs+' секунд (уровень «'+LEVELS[levelIdx].name+'»).';
+    var best=loadBest(levelIdx);
+    var isRecord=false;
+    if(!best || moves<best.steps || (moves===best.steps && secs<best.secs)){
+      isRecord=true;
+      saveBest(levelIdx,{steps:moves, secs:secs});
+    }
+    if(isRecord) msg+=' Новый рекорд уровня! 🏆';
+    else if(best) msg+=' Рекорд уровня: '+best.steps+' шагов / '+best.secs+' с.';
+    document.getElementById('resultText').textContent=msg;
+    showBest();
+    result.classList.add('show');
+  }
+  document.getElementById('start').addEventListener('click',function(){overlay.classList.remove('show'); newGame();});
+  document.getElementById('again').addEventListener('click',function(){result.classList.remove('show'); newGame();});
+
+  var KEYS={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],
+            KeyW:[0,-1],KeyS:[0,1],KeyA:[-1,0],KeyD:[1,0]};
+  document.addEventListener('keydown',function(e){
+    var d=KEYS[e.code];
+    if(!d) return;
+    if(playing) e.preventDefault();
+    step(d[0],d[1]);
+  });
+  var btns=document.querySelectorAll('#dpad button');
+  for(var i=0;i<btns.length;i++){
+    btns[i].addEventListener('click',function(){
+      step(Number(this.dataset.dx),Number(this.dataset.dy));
+    });
+  }
+
+  function drawTiger(px,py){
+    ctx.save(); ctx.translate(px,py);
+    ctx.fillStyle='#e07b1f';
+    ctx.beginPath(); ctx.arc(-9,-13,6,0,7); ctx.fill();
+    ctx.beginPath(); ctx.arc(9,-13,6,0,7); ctx.fill();
+    ctx.fillStyle='#2b1a0e';
+    ctx.beginPath(); ctx.arc(-9,-13,3,0,7); ctx.fill();
+    ctx.beginPath(); ctx.arc(9,-13,3,0,7); ctx.fill();
+    ctx.fillStyle='#f2952f';
+    ctx.beginPath(); ctx.arc(0,0,14,0,7); ctx.fill();
+    ctx.strokeStyle='#3a2410'; ctx.lineWidth=2.4; ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.moveTo(-11,-8); ctx.lineTo(-6,-3);
+    ctx.moveTo(-4,-13); ctx.lineTo(-3,-6);
+    ctx.moveTo(3,-13); ctx.lineTo(3,-6);
+    ctx.moveTo(11,-8); ctx.lineTo(6,-3);
+    ctx.stroke();
+    ctx.fillStyle='#fff3dd';
+    ctx.beginPath(); ctx.ellipse(0,5,8,6,0,0,7); ctx.fill();
+    ctx.fillStyle='#fff';
+    ctx.beginPath(); ctx.arc(-5.5,-2,3.2,0,7); ctx.fill();
+    ctx.beginPath(); ctx.arc(5.5,-2,3.2,0,7); ctx.fill();
+    ctx.fillStyle='#22160a';
+    ctx.beginPath(); ctx.arc(-4.6,-1.4,1.6,0,7); ctx.fill();
+    ctx.beginPath(); ctx.arc(6.4,-1.4,1.6,0,7); ctx.fill();
+    ctx.fillStyle='#c94f4f';
+    ctx.beginPath(); ctx.moveTo(-3,3); ctx.lineTo(3,3); ctx.lineTo(0,6.5); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle='#3a2410'; ctx.lineWidth=1.6;
+    ctx.beginPath(); ctx.moveTo(0,6.5); ctx.lineTo(0,9);
+    ctx.moveTo(0,9); ctx.quadraticCurveTo(-3,12,-6,10);
+    ctx.moveTo(0,9); ctx.quadraticCurveTo(3,12,6,10);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // добрая девочка-призрак: прозрачная, с длинными волосами и бантиком
+  function drawGhost(px,py,now){
+    var bob=Math.sin(now/450)*3;
+    ctx.save(); ctx.translate(px,py+bob);
+    ctx.globalAlpha=0.92;
+    // платьице
+    ctx.fillStyle='rgba(190,215,245,0.8)';
+    ctx.beginPath();
+    ctx.moveTo(0,-4);
+    ctx.quadraticCurveTo(13,10,11,15);
+    ctx.quadraticCurveTo(0,19,-11,15);
+    ctx.quadraticCurveTo(-13,10,0,-4);
+    ctx.fill();
+    // голова
+    ctx.fillStyle='rgba(255,246,252,0.95)';
+    ctx.beginPath(); ctx.arc(0,-10,9,0,7); ctx.fill();
+    // волосы: шапочка и две пряди
+    ctx.fillStyle='#4a3b5c';
+    ctx.beginPath(); ctx.arc(0,-11.5,9.5,Math.PI*0.95,Math.PI*2.05); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-8.5,-8,2.6,7,0.15,0,7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(8.5,-8,2.6,7,-0.15,0,7); ctx.fill();
+    // бантик
+    ctx.fillStyle='#f28fbf';
+    ctx.beginPath(); ctx.arc(7,-18,3,0,7); ctx.fill();
+    ctx.beginPath(); ctx.arc(11,-16.5,2.4,0,7); ctx.fill();
+    // закрытые глазки и улыбка
+    ctx.strokeStyle='#4a3b5c'; ctx.lineWidth=1.6; ctx.lineCap='round';
+    ctx.beginPath(); ctx.arc(-3.5,-10,2.2,Math.PI*1.15,Math.PI*1.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(3.5,-10,2.2,Math.PI*1.15,Math.PI*1.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,-7,2.6,Math.PI*0.15,Math.PI*0.85); ctx.stroke();
+    // румянец
+    ctx.fillStyle='rgba(242,143,191,0.55)';
+    ctx.beginPath(); ctx.arc(-5.5,-7.5,1.6,0,7); ctx.fill();
+    ctx.beginPath(); ctx.arc(5.5,-7.5,1.6,0,7); ctx.fill();
+    // искорки вокруг
+    ctx.fillStyle='rgba(255,235,250,0.9)';
+    for(var i=0;i<3;i++){
+      var a=now/900+i*2.1, rx=Math.cos(a)*15, ry=Math.sin(a)*9-6;
+      ctx.beginPath(); ctx.arc(rx,ry,1.4,0,7); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function draw(now){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    if(!maze){requestAnimationFrame(draw); return;}
+    if(playing){
+      elapsed=now-startTime;
+      timeEl.textContent=String(Math.floor(elapsed/1000));
+      ghostStep(now);
+    }
+    var px=(tiger.x+0.5)*CELL, py=(tiger.y+0.5)*CELL;
+    var boost=now<lightUntil ? 1.8 : 1;
+
+    // стены
+    ctx.strokeStyle='#3a5a45'; ctx.lineWidth=4; ctx.lineCap='square';
+    for(var y=0;y<ROWS;y++)for(var x=0;x<COLS;x++){
+      var c=at(x,y), X=x*CELL, Y=y*CELL;
+      ctx.beginPath();
+      if(c.t){ctx.moveTo(X,Y); ctx.lineTo(X+CELL,Y);}
+      if(c.l){ctx.moveTo(X,Y); ctx.lineTo(X,Y+CELL);}
+      if(y===ROWS-1 && c.b){ctx.moveTo(X,Y+CELL); ctx.lineTo(X+CELL,Y+CELL);}
+      if(x===COLS-1 && c.r){ctx.moveTo(X+CELL,Y); ctx.lineTo(X+CELL,Y+CELL);}
+      ctx.stroke();
+    }
+
+    // туман тьмы (с подарком призрака фонарик горит ярче)
+    var flick=CELL*LIGHT*boost+Math.sin(now/300)*6;
+    var g=ctx.createRadialGradient(px,py,CELL*1.1,px,py,flick);
+    g.addColorStop(0,'rgba(0,0,0,0)');
+    g.addColorStop(0.6,'rgba(0,0,0,0.55)');
+    g.addColorStop(1,'rgba(0,0,0,0.985)');
+    ctx.fillStyle=g;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // тёплый отсвет фонарика (после подарка — розовый)
+    var w=ctx.createRadialGradient(px,py,4,px,py,CELL*(LIGHT*boost*0.5+0.9));
+    if(boost>1){
+      w.addColorStop(0,'rgba(255,170,230,0.3)');
+    }else{
+      w.addColorStop(0,'rgba(255,190,90,0.22)');
+    }
+    w.addColorStop(1,'rgba(255,190,90,0)');
+    ctx.fillStyle=w;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // золотая дверь, светится сквозь тьму
+    var ex=(exitCell.x+0.5)*CELL, ey=(exitCell.y+0.5)*CELL;
+    var pulse=1+Math.sin(now/400)*0.15;
+    var glowR=CELL*pulse*DOOR;
+    var eg=ctx.createRadialGradient(ex,ey,2,ex,ey,glowR);
+    eg.addColorStop(0,'rgba(255,214,90,'+(0.55*DOOR)+')');
+    eg.addColorStop(1,'rgba(255,214,90,0)');
+    ctx.fillStyle=eg;
+    ctx.fillRect(ex-CELL,ey-CELL,CELL*2,CELL*2);
+    if(DOOR>0.6){
+      ctx.fillStyle='#ffd65a';
+      ctx.fillRect(ex-11,ey-14,22,28);
+      ctx.fillStyle='#8a6a1f';
+      ctx.beginPath(); ctx.arc(ex+6,ey,2.2,0,7); ctx.fill();
+    }else{
+      ctx.fillStyle='rgba(255,214,90,'+(0.28+0.1*Math.sin(now/400))+')';
+      ctx.fillRect(ex-8,ey-10,16,20);
+    }
+
+    // камень-указатель: голубое свечение видно сквозь любую тьму
+    if(stone){
+      var sx=(stone.x+0.5)*CELL, sy=(stone.y+0.5)*CELL;
+      var sp=1+Math.sin(now/350)*0.2;
+      var sg=ctx.createRadialGradient(sx,sy,2,sx,sy,CELL*1.1*sp);
+      sg.addColorStop(0,'rgba(120,205,255,0.6)');
+      sg.addColorStop(1,'rgba(120,205,255,0)');
+      ctx.fillStyle=sg;
+      ctx.fillRect(sx-CELL,sy-CELL,CELL*2,CELL*2);
+      // тело камня
+      ctx.fillStyle='#7d8590';
+      ctx.beginPath();
+      ctx.moveTo(sx-11,sy+9);
+      ctx.lineTo(sx-13,sy-2);
+      ctx.lineTo(sx-6,sy-11);
+      ctx.lineTo(sx+7,sy-11);
+      ctx.lineTo(sx+13,sy-1);
+      ctx.lineTo(sx+11,sy+9);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle='#4d555f'; ctx.lineWidth=2; ctx.stroke();
+      // стрелка на камне
+      ctx.strokeStyle='#dfefff'; ctx.fillStyle='#dfefff'; ctx.lineWidth=3; ctx.lineCap='round';
+      var ax=stoneArrow[0], ay=stoneArrow[1];
+      ctx.beginPath();
+      ctx.moveTo(sx-ax*4, sy-ay*4);
+      ctx.lineTo(sx+ax*4, sy+ay*4);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx+ax*4, sy+ay*4);
+      ctx.lineTo(sx+ax*4-ax*4-ay*3, sy+ay*4-ay*4+ax*3);
+      ctx.moveTo(sx+ax*4, sy+ay*4);
+      ctx.lineTo(sx+ax*4-ax*4+ay*3, sy+ay*4-ay*4-ax*3);
+      ctx.stroke();
+    }
+
+    // след от камня: зелёные светящиеся точки, гаснут через 5 секунд
+    if(trailCells && now<trailUntil){
+      var ta=Math.min(1,(trailUntil-now)/1000);
+      for(var t2=0;t2<trailCells.length;t2++){
+        var tc=trailCells[t2], tx=(tc.x+0.5)*CELL, ty=(tc.y+0.5)*CELL;
+        var fade=ta*(1-t2/trailCells.length*0.5);
+        ctx.fillStyle='rgba(110,255,150,'+(0.75*fade)+')';
+        ctx.beginPath(); ctx.arc(tx,ty,4.5,0,7); ctx.fill();
+        ctx.fillStyle='rgba(110,255,150,'+(0.25*fade)+')';
+        ctx.beginPath(); ctx.arc(tx,ty,9,0,7); ctx.fill();
+      }
+    }
+
+    // мягкий ореол призрака светится сквозь тьму
+    {
+      var gx=(ghost.x+0.5)*CELL, gy=(ghost.y+0.5)*CELL;
+      var gp=1+Math.sin(now/500)*0.15;
+      var gg=ctx.createRadialGradient(gx,gy,2,gx,gy,CELL*1.2*gp);
+      gg.addColorStop(0,'rgba(255,225,248,0.55)');
+      gg.addColorStop(1,'rgba(255,225,248,0)');
+      ctx.fillStyle=gg;
+      ctx.fillRect(gx-CELL,gy-CELL,CELL*2,CELL*2);
+    }
+
+    if(playing) drawGhost((ghost.x+0.5)*CELL,(ghost.y+0.5)*CELL,now);
+    if(playing) drawTiger(px,py);
+    requestAnimationFrame(draw);
+  }
+  buildLevelButtons();
+  showBest();
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
